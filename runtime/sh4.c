@@ -121,6 +121,14 @@ void sh4_pref(uint32_t a) {
 
 void sh4_sleep(void) { host_wait_for_irq(); irq_service(); }
 
+/* Only an interrupt ends these waits, so the host sleeps until one comes, as for
+ * `sleep`. Deterministic mode keeps the plain back-edge: its guest clock counts them. */
+void sh4_wait_loop(void) {
+    if (g_det) { IRQ_CHECK(); return; }
+    host_wait_for_irq();
+    irq_service();
+}
+
 void sh4_trapa(uint32_t imm) {
     fatal("trapa #%u at pr=%08X", imm, g.pr);
 }

@@ -173,6 +173,9 @@ extern int32_t g_tick_countdown;
 void irq_slowpath(void);
 #define IRQ_CHECK() do { if (__builtin_expect(g_irq_pending | (--g_tick_countdown < 0), 0)) irq_slowpath(); } while (0)
 
+/* A graphics library wait loop's back-edge (codegen WAIT_LOOPS): sleep until an interrupt */
+void sh4_wait_loop(void);
+
 #define RETURN() return
 
 /* setjmp call sites: capture a host landing point in the caller's frame */

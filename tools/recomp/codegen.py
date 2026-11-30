@@ -47,6 +47,12 @@ IMMEDIATE = {}
 # Instructions replaced: address -> C statement (tools/psp/chartables.py, REPLACE)
 REPLACE = {}
 
+# The graphics library's waits (end of frame, render done): each loop calls the
+# wait callback at 8C76E6FC and tests a flag or the vblank count that only its
+# interrupt handler (8C125BC0) changes. Their back-edges sleep until the next
+# interrupt (runtime sh4_wait_loop) instead of spinning a host core at 100%.
+WAIT_LOOPS = {0x8C0F6F98, 0x8C0F6FD8, 0x8C0FB67C, 0x8C0FC7A2, 0x8C0FC7CE}
+
 
 def relocate(v):
     for lo, hi, new in RELOCATE:
@@ -407,7 +413,7 @@ def gen_function(fn, img, func_names, fsuffix=""):
         return f"{c}();" if c else f"call_indirect(0x{target:08X}u, 0x{target:08X}u);"
 
     def goto(target, pc):
-        chk = "IRQ_CHECK(); " if target <= pc else ""
+        chk = "sh4_wait_loop(); " if target in WAIT_LOOPS and target <= pc else "IRQ_CHECK(); " if target <= pc else ""
         return f"{chk}goto L_{target:08X};"
 
     prev_falls = False
