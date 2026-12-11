@@ -1118,6 +1118,32 @@ screen bank's room (`0x16`, up to `8CA49200`) that a fight doesn't use.
 Moving the tiles to the extension RAM instead crashed at once: the fight's
 sprite code wants them in the main RAM.
 
+### Width, shadows and additive effects (`psp_load.c`)
+
+- The new four's art is stored narrower than it's shown. The PSP's part
+  drawer (`0xD2A8`) draws a node whose widen byte (+0x57, from the object's
+  +0xAB, the port's +0x9B) is set with its 32-pixel tiles 38 wide and the
+  part's X offsets x 12/10 from the anchor. The four set it on themselves and
+  some of their effects; the shadow drawer (`0x968C`, the same as
+  `f_8C018400`) gives a fighter's shadow the fighter's byte. Without it they
+  were 16% too narrow (issue #11; height right). The port stretches such a
+  part's polygons' X by 19/16 about its anchor (drawing context +0 in units,
+  on the screen S x it + O: `8C1A31C0`, `8C18EF4C`) as they go to the
+  drawing library (`f_8C0E3D40`, 24 bytes a vertex). A shadow's draw passes a
+  stack object; it's known by the return address `8C01856C`, the fighter in
+  r12. The shadow's table and x offset are the same on both (no scaling).
+- Additive: the PSP's object +0xAA (port +0x9A) set to 1 draws its sprites
+  added to the picture (draw node +0x56, GPU command +0x1A: `sceGuBlendFunc`
+  ADD, FIX 0xFFFFFF both). Ingrid's code sets it for her projectile (2D/00)
+  and her magic's glows (37/00, 35/00), Eagle's for 33/01; drawn as usual
+  their dark edges showed as a black outline (issue #12). The port switches
+  the library's polygon header (`8C73EE48` +8, TSP: source alpha, one) after
+  `f_8C0EE9D0` builds it, and back before `f_8C0EEA2E` keeps it as the
+  context's (else every later polygon would draw additive). Only for objects
+  a PSP character owns (+0x48); the PSP's allocator clears the byte
+  (`0x1F140`), the Dreamcast's don't: `psp_call_dc` clears it on the PSP
+  code's new objects.
+
 ## Sound (`tools/psp/sound.py`)
 
 The voice numbering lines up: every character the two have in common has as
@@ -1150,8 +1176,14 @@ format. So a new character's voice bank is its PSP samples, converted:
   don't use; Ingrid's only stop, so they become none.
 - Level: for the characters both have, a voice sample's RMS on the PSP is
   1.53 times the Dreamcast's (the median; Ryu, Ken, Sagat, Juli alike, from
-  1.0 to 1.9): the new characters' samples are scaled by 1 / 1.53
-  (`sound.GAIN`). Unscaled they came out twice as loud as the Dreamcast's.
+  1.0 to 1.9). But the Dreamcast cast's voice records play most samples
+  quieter (record +8 volume, AICA TL = -2 x vol at 0.375 dB a step; mostly
+  -4, -3 dB) while all of the new four's play at 0, and their samples are
+  mastered hotter. Scaled by 1 / 1.53 alone they were still louder (issue
+  #12: Eagle +2.9 dB, Maki +2.2, Yun +2.1, Ingrid +0.8 against the
+  Dreamcast cast's median of each record's level, sample active RMS x record
+  volume). Now per character (`sound.GAINS`): Eagle 1 / 2.13, Maki 1 / 1.97,
+  Yun 1 / 1.94, Ingrid 1 / 1.68, each at the Dreamcast median (0.0 dB).
 - The common sounds (`SD_SE.BIN`, `SD_NR.BIN`; the PSP's `se_mid.pac`
   `0x80000D00`, `0x80000E00`) are the same apart from a few entries that
   point at the same sounds in other banks; the new characters use the

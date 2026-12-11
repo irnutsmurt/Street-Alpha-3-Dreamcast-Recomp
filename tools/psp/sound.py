@@ -21,7 +21,7 @@ many samples on the PSP as on the Dreamcast, in the same order, and the
 voice records (section 0xD, 64 x 16 bytes) are the same format on both.
 
 Level: the PSP's samples are about 1.53 times as loud as the Dreamcast's
-for the same voices; the new characters' are scaled by GAIN to match.
+for the same voices; the new characters' are scaled by GAINS (per character) to match.
 
 Room: the sound memory map (ZERO3.MLT) gives each player's voice bank
 0x48000 bytes and its KO echo bank 0x5000; Maki's, Yun's and Ingrid's
@@ -222,11 +222,18 @@ def fit(samples):
 # have, a sample's RMS on the PSP is 1.53 times the Dreamcast's (the median;
 # Ryu, Ken, Sagat, Juli alike). The new characters' are scaled to match.
 GAIN = 1 / 1.53
+# But the Dreamcast cast's voice records also play most samples quieter (record +8 volume, mostly -4:
+# -3 dB), while every one of the new four's plays at 0, and their samples are mastered hotter than the PSP
+# cast's. So, per character: each record's level (the sample's active RMS x its record's volume) against the
+# Dreamcast cast's median (power-mean over a character's records), made equal (issue #12: Maki and Eagle
+# louder than everyone else; at GAIN they were +2.9 dB Eagle, +2.2 Maki, +2.1 Yun, +0.8 Ingrid).
+GAINS = {0x26: 1 / 2.13, 0x27: 1 / 1.97, 0x28: 1 / 1.94, 0x29: 1 / 1.68}
 
 
-def voice_bank(pphd, vag, sosb_template, smpb_template):
-    """(SOSB, SMPB, [(rate, length)]) for a PSP character's voice bank"""
-    level = (lambda x: native.scale(x, GAIN)) if native.LIB else (lambda x: [int(round(v * GAIN)) for v in x])
+def voice_bank(pphd, vag, sosb_template, smpb_template, cid=None):
+    """(SOSB, SMPB, [(rate, length)]) for a PSP character's (cid's) voice bank"""
+    gain = GAINS.get(cid, GAIN)
+    level = (lambda x: native.scale(x, gain)) if native.LIB else (lambda x: [int(round(v * gain)) for v in x])
     samples = [trimmed(rate, level(x), k == 0) for k, (rate, x) in enumerate(psp_bank(pphd, vag))]
     ratios, f = fit(samples)
     n = len(samples)

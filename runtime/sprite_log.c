@@ -79,7 +79,12 @@ void hle_sprite_draw(void) {
     float widescreen_sprite_cull(uint32_t obj);
     float cull = g_wide_cull;
     g_wide_cull = widescreen_sprite_cull(g.r[5]);
+    int psp_widen_begin(uint32_t ctx, uint32_t obj);
+    void psp_widen_end(uint32_t ctx, int widen);
+    uint32_t ctx = g.r[4];
+    int widen = psp_widen_begin(ctx, g.r[5]);  /* the PSP characters' parts: wider, additive (psp_load.c) */
     f_8C018E9C_orig();
+    psp_widen_end(ctx, widen);
     g_wide_cull = cull;
 }
 

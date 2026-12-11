@@ -55,7 +55,7 @@ def pl_file(psp, dc, cid=None, dc_dir=None):
     d[0x400000] = pac.swap_rb(palettes(s[0x400000]))
     d[0xA] = s[0xA]
     d[0x40000002], d[0x20000005] = sound.voice_bank(s[0x40000002], s[0x40008002],
-                                                    d[0x40000002], d[0x20000005])[:2]
+                                                    d[0x40000002], d[0x20000005], cid)[:2]
     d[0xD] = sound.voice_records(s[0xD])
     d[0x10000E00] = pac.convert_texture(s[0x10000E00], d[0x10000E00])  # the move list
     if cid in movelist.LISTS and dc_dir:

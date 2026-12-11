@@ -56,6 +56,7 @@ typedef struct {
     uint64_t layout_ns, wide_ns, upload_bytes;  /* 16:9: the stage layouts (hle_stage_layout, the game's own work in
                                                  * it too), the extension's own CPU work, the fill's and captures'
                                                  * bytes to and from the GPU */
+    uint64_t present_skips;  /* vsync: pictures not shown because the display had no image free (see renderer_present_fb) */
 } Perf;
 extern Perf g_perf;
 

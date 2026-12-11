@@ -81,6 +81,29 @@ def prune_internal(out):
     print(f"  pruned {len(top - keep)} unused libraries")
 
 
+GLIBC_MAX = (2, 31)  # README.txt: "glibc 2.31 or newer"
+
+
+def check_glibc(out):
+    """Linux: no file of the download may need a newer glibc than GLIBC_MAX (the README's promise)."""
+    bad = []
+    for d, _, fs in os.walk(out):
+        for f in fs:
+            p = os.path.join(d, f)
+            if os.path.islink(p) or not os.path.isfile(p):
+                continue
+            with open(p, "rb") as fh:
+                if fh.read(4) != b"\x7fELF":
+                    continue
+            r = subprocess.run(["objdump", "-T", p], capture_output=True, text=True)
+            vs = [tuple(int(x) for x in v.split(".")) for v in re.findall(r"GLIBC_([0-9]+(?:\.[0-9]+)+)", r.stdout)]
+            if vs and max(vs) > GLIBC_MAX:
+                bad.append(f"{os.path.relpath(p, out)} (glibc {'.'.join(map(str, max(vs)))})")
+    if bad:
+        sys.exit("needs a newer glibc than " + ".".join(map(str, GLIBC_MAX)) + ":\n  " + "\n  ".join(bad))
+    print(f"  glibc: nothing needs more than {'.'.join(map(str, GLIBC_MAX))}")
+
+
 def winpath(p):
     """a Linux path as Wine's Z: drive sees it"""
     return "Z:" + os.path.abspath(p).replace("/", "\\")
@@ -114,8 +137,14 @@ def pyinstaller(platform, dist):
         sep = ";"
     else:
         env = None
-        cmd = [need(os.path.join(ROOT, "build", "venv", "bin", "pyinstaller"),
-                    "python3 -m venv build/venv && build/venv/bin/pip install pyinstaller")]
+        # a portable Python (python-build-standalone: glibc 2.17 and up), not the build machine's: the system
+        # Python of a current distro needs its own new glibc (2.44), and the app wouldn't start on SteamOS,
+        # Ubuntu 24.04 or Debian 12
+        cmd = [need(os.path.join(ROOT, "build", "venv-linux", "bin", "pyinstaller"),
+                    "the cpython-3.14.x-x86_64-unknown-linux-gnu-install_only build from "
+                    "github.com/astral-sh/python-build-standalone unpacked to build/pyrt/linux, then "
+                    "build/pyrt/linux/python/bin/python3 -m venv build/venv-linux && "
+                    "build/venv-linux/bin/pip install pyinstaller")]
         sep = ":"
     subprocess.check_call(cmd + args + [
         "--distpath", paths["dist"], "--workpath", paths["work"], "--specpath", paths["spec"],
@@ -196,6 +225,11 @@ def bundle(platform):
                 "the USA release) and an install folder, press Convert, then Play.\n\n"
                 "Nothing from the game is included: the game is rebuilt from your disc on your machine.\n"
                 f"The game needs {needs}\n")
+
+    if platform == "linux":
+        shutil.copy2(os.path.join(ROOT, "build", "pyrt", "linux", "python", "lib", "python3.14", "LICENSE.txt"),
+                     os.path.join(lic, "python.txt"))
+        check_glibc(out)
 
     print("archive")
     if platform == "windows":

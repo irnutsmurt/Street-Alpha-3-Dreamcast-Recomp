@@ -326,6 +326,90 @@ void ending_draw(uint32_t obj) {
     W32(obj + 0x94, 1);
 }
 
+/* --- the PSP characters' width ---
+ * Their art is stored narrower than it's shown: the PSP's part drawer (0xD2A8) draws a node whose widen byte
+ * (+0x57, from the object's +0xAB) is set with its 32-pixel tiles 38 wide and the part's X offsets 1.2 times
+ * as far from the anchor (12/10, about 19/16). The four set it on themselves (so their shadows, which the
+ * shadow drawer gives the fighter's byte, widen too) and on some of their effects; psp_add moves the field to
+ * the port's +0x9B. Here a part of such an object (one a PSP character owns; for a shadow, its fighter) has its polygons' X stretched
+ * 19/16 about the part's anchor as they go to the drawing library (hle_poly_submit). The anchor: the drawing
+ * context's +0 (units), on the screen x = S x units + O (S at 8C1A31C0, O at 8C18EF4C).
+ * psp_widen_begin before the part's draw, psp_widen_end after. */
+#define DRAW_SCALE_X 0x8C1A31C0u
+#define DRAW_ORIGIN_X 0x8C18EF4Cu
+#define PSP_WIDEN (19.0f / 16.0f)
+static int s_widen;
+static float s_widen_anchor;
+
+static float rdf(uint32_t a) { uint32_t u = R32(a); float f; memcpy(&f, &u, 4); return f; }
+static void wrf(uint32_t a, float f) { uint32_t u; memcpy(&u, &f, 4); W32(a, u); }
+
+/* f_8C0E3D40(vertices, count, ...): a polygon to the list; 24 bytes a vertex, X first */
+void f_8C0E3D40_orig(void);
+void hle_poly_submit(void) {
+    if (!s_widen) { f_8C0E3D40_orig(); return; }
+    uint32_t v = g.r[4], n = g.r[5] < 16 ? g.r[5] : 16;
+    uint32_t saved[16];
+    for (uint32_t i = 0; i < n; i++) {
+        saved[i] = R32(v + 24 * i);
+        wrf(v + 24 * i, s_widen_anchor + (rdf(v + 24 * i) - s_widen_anchor) * PSP_WIDEN);
+    }
+    f_8C0E3D40_orig();
+    for (uint32_t i = 0; i < n; i++) W32(v + 24 * i, saved[i]);
+}
+
+/* Additive effects: the PSP's objects carry a blend byte (PSP +0xAA, the port's +0x9A: psp_add moves the
+ * fields past 0x38 by 0x10); 1 draws the object's sprites added to the picture (the PSP's draw node +0x56, GPU
+ * command +0x1A: sceGuBlendFunc ADD, FIX 0xFFFFFF both), anything else as usual. Ingrid's code sets it for her
+ * projectile (2D/00) and her magic's glows (37/00, 35/00); drawn as usual their dark edges showed as a black
+ * outline (issue #12). Only for objects a PSP character owns (+0x48): the Dreamcast's code never uses the byte,
+ * and its allocators leave it as it was (psp_call_dc clears it for the PSP characters' new objects). */
+#define POLY_HEADER 0x8C73EE48u  /* the drawing library's next polygon header: PCW, ISP, TSP, TCW */
+static int s_additive, s_header_changed;
+static uint32_t s_header_tsp;
+
+void f_8C0EE9D0_orig(void);
+void hle_poly_header(void) {
+    f_8C0EE9D0_orig();
+    if (s_additive) {  /* TSP blend: source alpha, destination one; put back after the polygon (the library
+                        * keeps the header as its context's: hle_poly_header_keep) */
+        if (!s_header_changed) s_header_tsp = R32(POLY_HEADER + 8);
+        s_header_changed = 1;
+        W32(POLY_HEADER + 8, (R32(POLY_HEADER + 8) & 0x03FFFFFFu) | 4u << 29 | 1u << 26);
+    }
+}
+
+/* the polygon's done: the library keeps its header as the context's (f_8C0EEA2E), so the blend goes back first */
+void f_8C0EEA2E_orig(void);
+void hle_poly_header_keep(void) {
+    if (s_header_changed) W32(POLY_HEADER + 8, s_header_tsp), s_header_changed = 0;
+    f_8C0EEA2E_orig();
+}
+
+static int psp_owned(uint32_t obj) {
+    uint32_t owner = obj - FIGHTERS < 4 * FIGHTER_SIZE ? obj : R32(obj + 0x48);
+    return owner - FIGHTERS < 4 * FIGHTER_SIZE && (owner - FIGHTERS) % FIGHTER_SIZE == 0 &&
+           (uint32_t)R8(owner + 0x132u) - FIRST_NEW < NEW_COUNT;
+}
+
+#define SHADOW_DRAW_RETURN 0x8C01856Cu  /* f_8C018400 (a fighter's shadow, the fighter in r12) draws a stack object */
+
+int psp_widen_begin(uint32_t ctx, uint32_t obj) {
+    int shadow = g.pr == SHADOW_DRAW_RETURN;
+    uint32_t who = shadow ? g.r[12] : obj;
+    int ours = psp_owned(who) && !ending_mark();
+    s_additive = ours && !shadow && R8(obj + 0x9A) == 1;
+    s_widen = ours && R8(who + 0x9B) != 0;
+    s_widen_anchor = rdf(DRAW_SCALE_X) * rdf(ctx) + rdf(DRAW_ORIGIN_X);
+    return s_widen;
+}
+
+void psp_widen_end(uint32_t ctx, int widen) {
+    (void)ctx, (void)widen;
+    s_additive = s_widen = 0;
+    if (s_header_changed) W32(POLY_HEADER + 8, s_header_tsp), s_header_changed = 0;
+}
+
 /* --- the use counters ---
  * f_8C069DCC(fighter) counts a character's games by -ism: 8C09B20C, 8 bytes a
  * character (u16 per -ism), part of the system data saved to the memory

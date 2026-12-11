@@ -202,6 +202,10 @@ void psp_call_dc(uint32_t addr) {
     /* the random byte: the PSP's (0x1CBE0) is unsigned, the Dreamcast's sign-extended;
      * the PSP code's random % n would come out negative and index before its tables */
     if (addr == 0x8C0246A4u) m.r[2] &= 0xFFu;
+    /* a new object (the allocators the PSP's map to): its blend byte cleared, as the PSP's allocator does
+     * (0x1F140): the PSP characters' code sets it only where it wants additive (psp_load.c psp_widen_begin) */
+    if ((addr == 0x8C02554Eu || addr == 0x8C02564Cu || addr == 0x8C0256B8u || addr == 0x8C02570Au) && g.r[0] >> 24 == 0x8Cu)
+        W8(g.r[0] + 0x9Au, 0);
     if (trace && !trace_addr) {  /* SFA3_PSP_TRACE=0: every call from SFA3_WATCH_FROM's frame on */
         static long long from = -1;
         static int n;

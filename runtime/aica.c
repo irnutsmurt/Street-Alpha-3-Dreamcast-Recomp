@@ -369,7 +369,7 @@ static void mix_sample(int16_t *out) {
             float pl = 1, pr = 1;
             float pan_att = db_to_amp((dipan & 15) * 3.0f);
             if ((dipan & 15) == 15) pan_att = 0;
-            if (dipan & 16) pl = pan_att; else pr = pan_att;
+            if (dipan & 16) pr = pan_att; else pl = pan_att;  /* 0x1x: right side lower; 0x0x: left */
             l += s * amp * dsend * pl;
             r += s * amp * dsend * pr;
         }

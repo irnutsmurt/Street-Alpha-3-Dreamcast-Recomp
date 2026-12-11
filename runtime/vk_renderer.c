@@ -127,6 +127,7 @@ static struct {
     VkImageView sc_views[8];
     VkSemaphore sc_rendered[8];
     int sc_dirty;
+    int sc_fifo;              /* the swapchain waits for the display (FIFO) */
     VkDescriptorSetLayout set_layout;
     VkDescriptorPool desc_pool;
     VkPipelineLayout pvr_layout, blit_layout;
@@ -403,6 +404,9 @@ static void create_swapchain(void) {
     const SDL_DisplayMode *dm = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(R.window));
     if (dm) hz = dm->refresh_rate;
     R.frame_ns = g_settings.vsync && hz >= 58.5f && hz <= 61.5f ? (uint64_t)(1e9 / hz) : 0;
+    if (g_settings.vsync && getenv("SFA3_FRAME_HZ") && atof(getenv("SFA3_FRAME_HZ")) > 0)  /* testing: a display */
+        R.frame_ns = (uint64_t)(1e9 / atof(getenv("SFA3_FRAME_HZ")));                     /* slower than the game */
+    if (getenv("SFA3_FIFO")) has_mailbox = has_immediate = 0;  /* testing: as on a display offering only FIFO */
     if (g_settings.vsync)
         ci.presentMode = has_mailbox ? VK_PRESENT_MODE_MAILBOX_KHR : VK_PRESENT_MODE_FIFO_KHR;
     else
@@ -410,6 +414,7 @@ static void create_swapchain(void) {
                          : has_mailbox ? VK_PRESENT_MODE_MAILBOX_KHR
                                        : VK_PRESENT_MODE_FIFO_KHR;
     VKCHECK(vkCreateSwapchainKHR(R.dev, &ci, NULL, &R.swapchain));
+    R.sc_fifo = ci.presentMode == VK_PRESENT_MODE_FIFO_KHR;
     logf_("swapchain present mode: %s, frame clock %.3f Hz (display %.2f Hz)",
           ci.presentMode == VK_PRESENT_MODE_FIFO_KHR ? "fifo" : ci.presentMode == VK_PRESENT_MODE_MAILBOX_KHR ? "mailbox" : "immediate",
           R.frame_ns ? 1e9 / R.frame_ns : 59.94, hz);
@@ -1866,9 +1871,15 @@ void renderer_present_fb(void) {
     if (pw > 0 && ph > 0 && ((uint32_t)pw != R.sc_extent.width || (uint32_t)ph != R.sc_extent.height)) R.sc_dirty = 1;
     if (R.sc_dirty) create_swapchain();
     uint32_t idx;
-    VkResult ar = vkAcquireNextImageKHR(R.dev, R.swapchain, UINT64_MAX, f->acquired, VK_NULL_HANDLE, &idx);
-    if (ar == VK_ERROR_OUT_OF_DATE_KHR) {
-        R.sc_dirty = 1;
+    /* FIFO (vsync on, no mailbox): never wait for the display. When it falls behind the game's
+     * frame clock (a Steam Deck's display in exclusive full screen fell to ~45 Hz for minutes),
+     * waiting for a free image made the game wait too, and it ran in slow motion; this picture
+     * is skipped instead, and the game keeps its speed. */
+    VkResult ar = vkAcquireNextImageKHR(R.dev, R.swapchain, R.sc_fifo ? 0 : UINT64_MAX, f->acquired,
+                                        VK_NULL_HANDLE, &idx);
+    if (ar == VK_ERROR_OUT_OF_DATE_KHR || ar == VK_NOT_READY || ar == VK_TIMEOUT) {
+        if (ar == VK_ERROR_OUT_OF_DATE_KHR) R.sc_dirty = 1;
+        else g_perf.present_skips++;
         /* still submit the recorded work so fences stay consistent */
         vkEndCommandBuffer(f->cmd);
         VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &f->cmd};

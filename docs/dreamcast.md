@@ -208,7 +208,15 @@ drawn), the rest unknown. The engine steps animations in `f_8C04C29C`.
   `8C72AB00`, copies it (`f_8C0DC9E8`) into the staging area, uploads every
   16 (`f_8C0E00B0`).
 - `f_8C018E9C` draws a part; palette = fighter +0xD + (attribute & 31) when
-  +0xC is negative.
+  +0xC is negative. Each tile's quad goes to `f_8C0E3D40` (vertices, 24
+  bytes each, X first); its header is built by `f_8C0EE9D0` into
+  `8C73EE48` (PCW, ISP, TSP, TCW) and kept as the drawing context's by
+  `f_8C0EEA2E` after the polygon.
+- Shadows: `f_8C0183D0` -> `f_8C018400` per fighter: the animation record's
+  +8 indexes descriptor word 4 (12-byte entries, +6 a shadow entry s); entry
+  s of word 8 (4 bytes: +0 size, +2 X offset, added or taken by facing,
+  fighter +0xB) gives the part (`8C099640`[size x 8] +4, bank 5 at
+  `8C1A1F5C`), drawn black (`C0000000`) through a stack object.
 
 ### Tile compression (`f_8C0101AC`)
 

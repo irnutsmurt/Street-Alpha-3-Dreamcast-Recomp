@@ -349,12 +349,12 @@ void video_vblank(void) {
         last = t;
         uint64_t busy = g_perf.draw_ns + g_perf.present_ns + g_perf.idle_ns;
         logf_("perf: wall=%.0fms draw=%.1f present=%.1f (gpu wait %.1f) tex=%llu/%.1fms idle=%.1f game=%.1f "
-              "gpu=%.3fms/render ext=%llu",
+              "gpu=%.3fms/render ext=%llu skipped=%llu",
               wall / 1e6, g_perf.draw_ns / 1e6, g_perf.present_ns / 1e6, g_perf.gpu_wait_ns / 1e6,
               (unsigned long long)g_perf.tex_decodes, g_perf.tex_ns / 1e6, g_perf.idle_ns / 1e6,
               wall > busy ? (wall - busy) / 1e6 : 0.0,
               g_perf.gpu_frames ? g_perf.gpu_ns / 1e6 / (double)g_perf.gpu_frames : 0.0,
-              (unsigned long long)g_perf.ext_passes);
+              (unsigned long long)g_perf.ext_passes, (unsigned long long)g_perf.present_skips);
         frame_log_rebase();
         memset(&g_perf, 0, sizeof g_perf);
         logf_("stats: vbl=%llu irq=%llu render=%llu ta=%llu gd=%llu maple=%llu icall=%llu",
