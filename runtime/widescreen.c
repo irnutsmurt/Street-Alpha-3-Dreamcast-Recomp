@@ -954,20 +954,35 @@ int widescreen_busy(void) { return s_fill.next == 5; }  /* the analysis running 
 /* ---------------- objects ----------------
  * The stage program's objects (effect pool C, 8C1853A8, 16 x 0xB0) that are fixed to the screen (layer 0) but
  * place themselves by the camera, as a far layer moves (stage 06's city behind the window, 0.875 as fast as the
- * camera): how fast each moves, from where it was as it appeared (the camera then in the middle, as a rule);
- * 0 (fixed: not moved) until the camera has moved 16 units from there. The HUD's objects are elsewhere. */
+ * camera; 11's boats in Gen's harbour, about 0.81): how fast each moves, from where it was as it appeared (the
+ * camera then in the middle, as a rule); 0 (fixed: not moved) until the camera has moved 16 units from there, and
+ * kept once it has moved 64 (the speed then known well enough). The game moves them in whole units, unevenly and
+ * a frame or two behind the camera; so once the speed is kept, one that doesn't move by itself (it hasn't while
+ * the camera stood still, a few frames on) is drawn where its speed puts it for the wide view's camera, not by its own place plus
+ * the difference: that difference carried the game's unevenness, and with the wide camera held at a wall and the
+ * camera moving those boats shook by a pixel or two (issue #15). */
 #define POOL_C 0x8C1853A8u
-static struct { uint32_t kind; int x0, c0; double rate; } s_own[16];
+static struct { uint32_t kind; int x0, last_x, self, still; double c0, last_c, rate; int kept; } s_own[16];
 
 static double own_rate(uint32_t obj) {
     unsigned i = (obj - POOL_C) / 0xB0u;
     uint32_t kind = R8(obj) ? R16(obj + 2) | 0x10000u : 0;  /* active, type and subtype */
-    int x = (int16_t)R16(obj + 0x12), c = (int16_t)R16(MAIN_LAYER + 0x12);
+    int x = (int16_t)R16(obj + 0x12);
+    double c = fx(MAIN_LAYER + 0x10);
     if (s_own[i].kind != kind) {
-        s_own[i].kind = kind, s_own[i].x0 = x, s_own[i].c0 = c, s_own[i].rate = 0;
-    } else if (c - s_own[i].c0 >= 16 || c - s_own[i].c0 <= -16) {
-        double r = -(double)(x - s_own[i].x0) / (c - s_own[i].c0);
+        memset(&s_own[i], 0, sizeof s_own[i]);
+        s_own[i].kind = kind, s_own[i].x0 = s_own[i].last_x = x, s_own[i].c0 = s_own[i].last_c = c;
+        return 0;
+    }
+    /* moved by itself: with the camera still for a few frames (it follows the camera a frame or two late) */
+    s_own[i].still = c == s_own[i].last_c ? s_own[i].still + 1 : 0;
+    if (s_own[i].still >= 4 && x != s_own[i].last_x) s_own[i].self = 1;
+    s_own[i].last_x = x, s_own[i].last_c = c;
+    double dc = c - s_own[i].c0;
+    if (!s_own[i].kept && (dc >= 16 || dc <= -16)) {
+        double r = -(double)(x - s_own[i].x0) / dc;
         s_own[i].rate = r < 0 || r > 2 ? 0 : r;
+        s_own[i].kept = dc >= 64 || dc <= -64;
     }
     return s_own[i].rate;
 }
@@ -1086,8 +1101,14 @@ void hle_scroll_object(void) {
         double r = own_rate(obj), mid = fx(MAIN_LAYER + 8);
         if (r <= 0) return;
         double rw = v->wide[1] - (v->rate[1] - r);
-        double move = rw * (v->cw - mid) - r * (v->c - mid);  /* how much further right a layer of its speed is */
-        d = -(int)(move < 0 ? move - 0.5 : move + 0.5);
+        unsigned i = (obj - POOL_C) / 0xB0u;
+        if (s_own[i].kept && !s_own[i].self) {  /* where its speed puts it for the wide camera */
+            double at = s_own[i].x0 + r * (s_own[i].c0 - mid) - rw * (v->cw - mid);
+            d = (int)lround(at) - (int16_t)R16(obj + 0x12);
+        } else {
+            double move = rw * (v->cw - mid) - r * (v->c - mid);  /* how much further right a layer of its speed is */
+            d = -(int)(move < 0 ? move - 0.5 : move + 0.5);
+        }
     } else {
         int32_t x = (int32_t)R32(s_layers[layer - 1] + 0x10);
         d = -(((x + v->dx[layer - 1]) >> 16) - (x >> 16));

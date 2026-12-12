@@ -762,8 +762,13 @@ the screen position (ctx +0x6C / +0x6E) to the object's less its layer's,
 plus `8C188A08` x obj +0x26 (a depth) on the main layer. Some of the
 program's stage objects (effect pool C, `8C1853A8`) are fixed to the screen
 and place themselves by the camera: 06's city behind the window, 208 -
-0.875 x (camera - 448). `f_8C02472E` draws a stage object only while its
-screen X + 64 is 0 to `0x1FF`.
+0.875 x (camera - 448); 11's boats and boat-houses in Gen's harbour (types
+`29`, `2B`, `2C`), about 0.81, in whole units and unevenly (a frame or two
+behind the camera). `f_8C02472E` draws a stage object only while its
+screen X + 64 is 0 to `0x1FF`. At 16:9 such an object is drawn where its
+speed puts it for the wide view's camera (widescreen.c `own_rate`), not by
+its own place plus the difference: that carried its unevenness, and with
+the wide camera held at a wall Gen's boats shook (issue #15).
 
 The sprite part drawer (`f_8C018E9C` and three rotated copies) leaves out
 the tile columns past the screen's edges (`fcmp` at `8C0191E4` / `8C0191F2`,
