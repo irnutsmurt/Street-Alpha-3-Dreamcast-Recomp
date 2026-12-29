@@ -1,0 +1,29 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Street Fighter Alpha 3",
+  "system": "Dreamcast",
+  "type": "recomp",
+  "original": {
+    "region": "USA",
+    "revision": "1.001",
+    "serial": "T-1203N"
+  },
+  "optional": [
+    {
+      "system": "PSP",
+      "adds": "Eagle, Maki, Yun and Ingrid, converted from Street Fighter Alpha 3 MAX (USA, ULUS-10062)",
+      "files": [
+        { "name": "PSP_GAME/SYSDIR/BOOT.BIN" }
+      ]
+    }
+  ],
+  "project": "SFA3 Native",
+  "status": "released",
+  "targets": ["Windows", "Linux"],
+  "toolchain": "Custom SH-4 recompiler",
+  "approach": "Static recompilation of the SH-4 game code and ARM7 sound driver to C, built on the player's PC with a bundled Zig toolchain; Vulkan renderer, SDL3 input and audio",
+  "maintainers": [
+    { "name": "irnutsmurt", "link": "https://github.com/irnutsmurt" }
+  ],
+  "notes": "Plays the full US release. A setup app converts the player's own copy of the game on their PC; nothing from the game is distributed. Optional 16:9 fights, CRT filters, two-player netplay (local network or by IP) and the PSP version's four extra characters from the player's own PSP disc."
+}
