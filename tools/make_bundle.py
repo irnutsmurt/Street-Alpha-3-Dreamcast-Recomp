@@ -13,6 +13,7 @@ Makes build/dist/SFA3-Setup-<platform>-x86_64/ and a .tar.xz (Linux) / .zip (Win
     bin/chd2gdi[.exe]       the CHD helper (libchdr)
     bin/libsfa3conv.so | sfa3conv.dll   the add-on's conversions in C (tools/sfa3conv.c)
     licenses/               third-party licences
+    recomplauncher.json     how RecompLauncher sets the game up and starts it
 Nothing from the game is in it: players convert their own disc.
 
 The Windows app is made by Windows Python + PyInstaller running under Wine, in the
@@ -226,6 +227,9 @@ def bundle(platform):
                 "Nothing from the game is included: the game is rebuilt from your disc on your machine.\n"
                 f"The game needs {needs}\n")
 
+    # RecompLauncher reads it at the top of the download, next to the program (its setup step and Play:
+    # SFA3-Setup --prepare / --play)
+    shutil.copy2(os.path.join(ROOT, "recomplauncher.json"), os.path.join(out, "recomplauncher.json"))
     if platform == "linux":
         shutil.copy2(os.path.join(ROOT, "build", "pyrt", "linux", "python", "lib", "python3.14", "LICENSE.txt"),
                      os.path.join(lic, "python.txt"))
