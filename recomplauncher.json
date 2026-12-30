@@ -1,0 +1,44 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Street Fighter Alpha 3",
+  "repo": "irnutsmurt/Street-Alpha-3-Dreamcast-Recomp",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your Street Fighter Alpha 3 disc, USA release (T-1203N, v1.001): the .gdi, the .cue or the .chd",
+      "help": "Pick the .gdi or .cue with its track files beside it, or a .chd. Other regions don't work.",
+      "formats": [{ "type": "file", "extensions": ["gdi", "cue", "chd"] }]
+    },
+    {
+      "id": "psp",
+      "label": "Optional: Street Fighter Alpha 3 MAX for PSP, USA release (ULUS-10062): the .iso, .cso or a .zip of one",
+      "help": "Adds the PSP version's Eagle, Maki, Yun and Ingrid. Leave it empty to play without them.",
+      "role": "other",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["iso", "cso", "zip"] }]
+    }
+  ],
+  "prepare": {
+    "program": ["SFA3-Setup.exe", "SFA3-Setup"],
+    "args": ["--prepare", "--game={input:game}", "--psp={input:psp}", "--data={data}"],
+    "label": "Building the game from your disc (about 5 minutes)",
+    "done": ["{data}/game/data/install.json"],
+    "keeps_copy": true
+  },
+  "start": {
+    "program": ["SFA3-Setup.exe", "SFA3-Setup"],
+    "args": ["--play", "--data={data}"],
+    "opens": "game"
+  },
+  "saves": ["{data}/game/data/vmu_*.bin", "{data}/game/sfa3.cfg"],
+  "folders": {
+    "game": [{ "path": "{data}/game" }],
+    "logs": [{ "path": "{data}/game/data" }]
+  },
+  "system": {
+    "windows": { "version": "10", "graphics": { "vulkan": "1.3" } },
+    "linux": { "glibc": "2.31", "graphics": { "vulkan": "1.3" } },
+    "minimum": { "os": "Windows 10 or 11, or Linux with glibc 2.31 or newer (Ubuntu 20.04, Debian 11, Fedora 32 or later)", "gpu": "A Vulkan graphics driver" }
+  }
+}
