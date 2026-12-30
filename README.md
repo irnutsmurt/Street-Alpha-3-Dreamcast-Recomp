@@ -1,5 +1,7 @@
 # SFA3 Native — Street Fighter Alpha 3 (Dreamcast) static recompilation
 
+<a href="https://recomplauncher.com/game/street-alpha-3-dreamcast-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 A native PC port (Linux and Windows) of the **US Dreamcast version of Street
 Fighter Alpha 3**, built by **statically recompiling** the game's SH-4 machine
 code into C and pairing it with a native runtime (Vulkan renderer, SDL3
@@ -98,6 +100,17 @@ Picture and on a Steam Deck. The library artwork is downloaded from
 [SteamGridDB](https://www.steamgriddb.com/game/1647) at that moment, onto your
 machine only (credits below).
 
+### With RecompLauncher
+
+[RecompLauncher](https://recomplauncher.com) sets the game up by itself from
+the downloads above: it asks for your disc image (and, optionally, your PSP
+disc for the extra characters), builds the game in its own folder with the
+same steps as the setup app (`SFA3-Setup --prepare`, no window), and starts it
+with Play. It keeps everything (the build, saves, settings and log) in that
+folder's `recompdata`, and it installs each new release itself, so the setup
+app's own update check is off there. How it does this is in
+`recomplauncher.json`, at the top of each download.
+
 ### From source (developers)
 
 Requirements: Python 3.9+, CMake, Ninja, a C/C++ compiler (GCC or Clang),
@@ -128,7 +141,8 @@ Packaging the setup app (Linux and Windows, both from Linux):
   library, what the game links for Vulkan, the Windows manifest (UTF-8 paths)
   and the CHD helper. Linux targets glibc 2.31.
 - `python3 tools/make_bundle.py` makes the downloads in `build/dist/`. It needs
-  PyInstaller in `build/venv`, and for Windows, Windows Python 3.14 with
+  PyInstaller in `build/venv-linux` (a venv of the portable Python unpacked in
+  `build/pyrt/linux`, from python-build-standalone), and for Windows, Windows Python 3.14 with
   PyInstaller in the Wine prefix `build/wine` (`C:\Python314`).
 
 ## 3. Play
