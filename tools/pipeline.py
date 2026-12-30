@@ -504,6 +504,8 @@ def run(image, force=False, toolchain="auto", progress=None, log=print, paths=No
     if paths.install:
         import json
         import time
+        if psp_image:  # its fingerprints, now that its files are there (forced above): the next update skips it
+            now = _stamps(paths, h, has_addon, use_zig)
         with open(os.path.join(paths.build, "install.json"), "w") as f:
             json.dump({"version": VERSION, "gdi": os.path.abspath(gdi), "image": source_image,
                        "psp_characters": has_addon, "built": int(time.time()),

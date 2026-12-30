@@ -30,8 +30,17 @@ NEEDED_GB = 4  # unpacked image + extracted disc + build work files, at most
 UPDATE_GB = 1.5  # an update: extracted disc + generated C
 
 
+# started by RecompLauncher (https://recomplauncher.com, recomplauncher.json): it installs and updates
+# this app itself, and keeps everything the game makes in its data folder (RECOMPLAUNCHER_DATA)
+UNDER_LAUNCHER = os.environ.get("RECOMPLAUNCHER") == "1"
+LAUNCHER_DATA = os.environ.get("RECOMPLAUNCHER_DATA") or None
+
+
 def settings_path():
-    """This app's own settings (the last disc image and install folder), per user."""
+    """This app's own settings (the last disc image and install folder), per user (under RecompLauncher: in
+    its data folder, as everything the launcher keeps)."""
+    if LAUNCHER_DATA:
+        return os.path.join(LAUNCHER_DATA, "setup-settings.json")
     if os.name == "nt":
         base = os.environ.get("APPDATA") or os.path.expanduser("~")
         return os.path.join(base, "SFA3-Setup", "settings.json")
@@ -164,6 +173,8 @@ class Spinner:
 
 
 def default_install():
+    if LAUNCHER_DATA:  # where --prepare builds it
+        return os.path.join(LAUNCHER_DATA, "game")
     if os.name == "nt":
         base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
         return os.path.join(base, "SFA3")
@@ -223,7 +234,7 @@ class App:
                                     or default_install())
         ttk.Entry(form, textvariable=self.install).grid(row=4, column=1, sticky="ew", padx=6, pady=(8, 0))
         ttk.Button(form, text="Browse…", command=self.pick_install).grid(row=4, column=2, pady=(8, 0))
-        self.desktop = tk.BooleanVar(value=True)
+        self.desktop = tk.BooleanVar(value=not UNDER_LAUNCHER)  # the launcher has its own shortcuts
         ttk.Checkbutton(form, text="Create a desktop shortcut", variable=self.desktop).grid(
             row=5, column=1, sticky="w", padx=6, pady=(6, 0))
         # an update does only what changed (pipeline.py); this does it all again
@@ -285,6 +296,8 @@ class App:
                 else:
                     self.status.config(text=f"This app is now version {VERSION}. Press Update to rebuild your game "
                                             "with it (your saves and settings stay).")
+        elif UNDER_LAUNCHER:  # RecompLauncher installs every release itself: no update check, no download
+            self.status.config(text="RecompLauncher keeps this app up to date.")
         elif self_update.current_folder():
             threading.Thread(target=self.check_for_app_update, daemon=True).start()
 
@@ -526,7 +539,7 @@ class App:
             self.events.put(("app-update", new))
 
     def get_new_app(self):
-        if not self.new_app or (self.worker and self.worker.is_alive()):
+        if UNDER_LAUNCHER or not self.new_app or (self.worker and self.worker.is_alive()):
             return
         self.update_btn.config(state="disabled")
         version, url = self.new_app
@@ -606,9 +619,117 @@ def convert_headless(image, install, psp_image=None, full=False):
     print(f"\ndone: {out}")
 
 
+# ---------------- RecompLauncher ----------------
+# recomplauncher.json (at the top of each download) has the launcher run `SFA3-Setup --prepare` to build the game
+# from the player's disc, without a window, and `SFA3-Setup --play` to start it. The game is built in
+# <data>/game (data: RecompLauncher's data folder, RECOMPLAUNCHER_DATA or --data=), so its saves, settings and
+# log stay where the launcher backs them up, moves and uninstalls them.
+
+# each step's share of the progress bar
+STEP_SHARE = {"disc": 0.04, "extract": 0.04, "verify": 0.06, "recomp": 0.38, "addon": 0.16, "build": 0.30,
+              "finish": 0.02}
+
+
+def launcher_options(argv):
+    """--key=value arguments (as the launcher passes them: one argument each) -> dict"""
+    return {a[2:].split("=", 1)[0]: a.split("=", 1)[1] for a in argv if a.startswith("--") and "=" in a}
+
+
+def prepare(argv):
+    """SFA3-Setup --prepare [--game=IMAGE] [--psp=PSP-IMAGE] [--data=FOLDER]: RecompLauncher's setup step.
+    Prints `progress <0-1> <text>` lines (UTF-8); a wrong pick as `wrong-input <id> <reason>`. Without
+    --game an existing build is brought up to date from the install's own copy of the disc (after every
+    release, `keeps_copy`): when nothing changed, `progress 1 Already built` within seconds."""
+    if sys.stdout:
+        sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
+    opts = launcher_options(argv)
+    data = opts.get("data") or LAUNCHER_DATA
+    if not data:
+        print("No data folder: run this from RecompLauncher (or give --data=FOLDER).")
+        return 2
+    install = os.path.join(os.path.abspath(data), "game")
+    os.makedirs(os.path.join(install, "data"), exist_ok=True)
+    # the compiler's own cache, with everything else the launcher keeps (not ~/.cache or AppData)
+    os.environ["ZIG_GLOBAL_CACHE_DIR"] = os.path.join(os.path.abspath(data), "cache", "zig")
+    image, psp = opts.get("game") or None, opts.get("psp") or None
+    info = pipeline.install_info(install)
+    # a run that was cut short (the launcher ends the whole process tree): nothing it recorded is trusted,
+    # everything is built again from the install's copy of the disc
+    marker = os.path.join(install, "data", "prepare-running")
+    if os.path.exists(marker) and info:
+        info.pop("stamps", None)
+        with open(os.path.join(install, "data", "install.json"), "w") as f:
+            json.dump(info, f, indent=1)
+    if image and info and info.get("gdi") and not psp and same_file(image, info.get("image")):
+        image = None  # the copy it was built from: brought up to date, not converted again
+    if image is None and not (info and info.get("gdi")):
+        print("The game isn't built yet: choose your Street Fighter Alpha 3 disc (USA, T-1203N).")
+        return 1
+    with open(marker, "w"):
+        pass
+
+    state = {"step": None, "working": False, "shown": None}
+
+    def show(step, frac, msg):
+        state["step"] = step
+        heavy = step in ("extract", "recomp", "addon", "build") or (step in ("disc", "verify") and frac > 0)
+        if not state["working"] and not heavy:
+            if state["shown"] is None:  # checking: one number until there's work
+                state["shown"] = "check"
+                print("progress 0.01 Checking your copy")
+            return
+        state["working"] = True
+        i = pipeline.STEPS.index(step)
+        done = sum(STEP_SHARE[s] for s in pipeline.STEPS[:i]) + STEP_SHARE[step] * max(0.0, min(1.0, frac))
+        line = f"progress {min(done, 0.99):.3f} {msg}"
+        if line != state["shown"]:
+            state["shown"] = line
+            print(line)
+
+    try:
+        pipeline.run(image, progress=show, log=lambda m: None, paths=pipeline.Paths(install=install),
+                     toolchain="zig", psp_image=psp)
+    except pipeline.SetupError as e:
+        step = state["step"]
+        if image and step in ("disc", "extract", "verify"):
+            print(f"wrong-input game {e}")
+        elif psp and step == "addon":
+            print(f"wrong-input psp {e}")
+        else:
+            print(f"Setup failed: {e}")
+        return 1
+    os.remove(marker)
+    print("progress 1 " + ("Done" if state["working"] else "Already built"))
+    return 0
+
+
+def play(argv):
+    """SFA3-Setup --play [--data=FOLDER] [game arguments]: starts the game --prepare built (RecompLauncher)."""
+    data = launcher_options(argv).get("data") or LAUNCHER_DATA
+    install = os.path.join(os.path.abspath(data), "game") if data else default_install()
+    exe = os.path.join(install, pipeline.exe_name("sfa3"))
+    if not os.path.exists(exe):
+        print("The game isn't built yet: set it up first.", file=sys.stderr)
+        return 1
+    args = [a for a in argv if not a.startswith("--data=")]
+    env = dict(os.environ)  # not this app's own libraries (PyInstaller): the game's
+    if "LD_LIBRARY_PATH_ORIG" in env:
+        env["LD_LIBRARY_PATH"] = env.pop("LD_LIBRARY_PATH_ORIG")
+    else:
+        env.pop("LD_LIBRARY_PATH", None)
+    if os.name == "nt":
+        return subprocess.call([exe] + args, cwd=install, env=env)
+    os.chdir(install)
+    os.execve(exe, [exe] + args, env)
+
+
 def main():
     import multiprocessing
     multiprocessing.freeze_support()  # the packaged app started as the setup's second process (pipeline.AddonProcess)
+    if len(sys.argv) >= 2 and sys.argv[1] == "--prepare":
+        return prepare(sys.argv[2:])
+    if len(sys.argv) >= 2 and sys.argv[1] == "--play":
+        return play(sys.argv[2:])
     if len(sys.argv) in (4, 5) and sys.argv[1] == "--convert":
         return convert_headless(os.path.abspath(sys.argv[2]), os.path.abspath(sys.argv[3]),
                                 os.path.abspath(sys.argv[4]) if len(sys.argv) == 5 else None)
@@ -623,4 +744,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
